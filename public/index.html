@@ -1,0 +1,496 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Search + AI Top List</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <header>
+      <form id="search-form" class="search-row">
+        <input id="q" type="search" placeholder="Describe what you need (e.g., 'best blenders 2025')" autofocus />
+        <button type="submit">Search</button>
+        <button type="button" id="config-btn" class="secondary">Config</button>
+      </form>
+    </header>
+
+    <main>
+      <div id="meta" class="meta"></div>
+
+      <!-- AI Overview (summary + top picks) -->
+      <section id="overview" class="overview"></section>
+
+      <!-- Google Results -->
+      <div id="results"></div>
+      <div id="more"></div>
+    </main>
+
+    <!-- Config Modal -->
+    <div id="config-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="config-title">
+      <div class="modal-card">
+        <div class="modal-header">
+          <h2 id="config-title">Researcher Config</h2>
+          <button id="config-close" class="icon-btn" aria-label="Close">✕</button>
+        </div>
+        <div class="modal-body">
+          <form id="config-form">
+            <!-- Password row (always visible) -->
+            <label class="field">
+              <span>Password</span>
+              <div class="password-row">
+                <input type="password" id="cfg-password" placeholder="Enter password" required />
+                <button type="button" id="cfg-unlock">Unlock</button>
+              </div>
+            </label>
+
+            <!-- Locked section (hidden until unlock succeeds) -->
+            <div id="cfg-locked" class="locked">
+              <fieldset>
+                <legend>AI Overview</legend>
+
+                <label class="field">
+                  <span>Top List Count (1–12)</span>
+                  <input type="number" id="cfg-count" min="1" max="12" required />
+                </label>
+
+                <label class="field">
+                  <span>Summary Tone</span>
+                  <input type="text" id="cfg-tone" placeholder="friendly, academic, blunt…" />
+                </label>
+
+                <!-- Sentence length: 1–10 levels => 1–7 sentences -->
+                <label class="field">
+                  <span>Overview Length</span>
+                  <div class="range-row">
+                    <input type="range" id="cfg-sentences-level" min="1" max="10" step="1" />
+                    <output id="cfg-sentences-out" for="cfg-sentences-level">≈ 2 sentences</output>
+                  </div>
+                  <small class="hint">1 = very short • 10 = longest (≈ 7 sentences)</small>
+                </label>
+
+                <div class="row">
+                  <label class="field radio">
+                    <span>Overview Style</span>
+                    <div class="radio-row">
+                      <label><input type="radio" name="style" value="paragraph" checked /> Paragraph</label>
+                      <label><input type="radio" name="style" value="bulleted" /> Bulleted</label>
+                    </div>
+                  </label>
+                </div>
+
+                <div class="switches">
+                  <label class="switch">
+                    <input type="checkbox" id="cfg-prices" />
+                    <span>Include rough price guidance</span>
+                  </label>
+                  <label class="switch">
+                    <input type="checkbox" id="cfg-proscons" />
+                    <span>Add pros & cons (per item)</span>
+                  </label>
+                </div>
+
+                <div class="grid-2">
+                  <label class="field">
+                    <span>Model</span>
+                    <select id="cfg-model">
+                      <option value="gpt-4o-mini">gpt-4o-mini</option>
+                      <option value="gpt-4o">gpt-4o</option>
+                      <option value="gpt-4.1-mini">gpt-4.1-mini</option>
+                      <option value="gpt-4.1">gpt-4.1</option>
+                    </select>
+                  </label>
+                  <label class="field">
+                    <span>Creativity (temperature)</span>
+                    <input type="range" id="cfg-temp" min="0" max="1" step="0.05" />
+                    <small class="hint">Lower = precise • Higher = creative</small>
+                  </label>
+                </div>
+              </fieldset>
+
+              <fieldset>
+                <legend>Google Search</legend>
+
+                <div class="grid-2">
+                  <label class="field">
+                    <span>Country (gl)</span>
+                    <input id="cfg-gl" placeholder="us, gb, se… (blank = none)" />
+                  </label>
+                  <label class="field">
+                    <span>Language Restrict (lr)</span>
+                    <select id="cfg-lr">
+                      <option value="">None</option>
+                      <option value="lang_en">English</option>
+                      <option value="lang_es">Spanish</option>
+                      <option value="lang_fr">French</option>
+                      <option value="lang_de">German</option>
+                    </select>
+                  </label>
+                </div>
+
+                <div class="grid-2">
+                  <label class="field">
+                    <span>UI Language (hl)</span>
+                    <input id="cfg-hl" placeholder="en, es, fr…" />
+                  </label>
+                  <label class="field">
+                    <span>Date Range</span>
+                    <select id="cfg-date">
+                      <option value="">Any time</option>
+                      <option value="d7">Past 7 days</option>
+                      <option value="m1">Past month</option>
+                      <option value="y1">Past year</option>
+                    </select>
+                  </label>
+                </div>
+
+                <div class="grid-2">
+                  <label class="field">
+                    <span>Results per page</span>
+                    <input type="number" id="cfg-num" min="1" max="10" />
+                  </label>
+                  <label class="field">
+                    <span>SafeSearch</span>
+                    <select id="cfg-safe">
+                      <option value="active">Active</option>
+                      <option value="off">Off</option>
+                    </select>
+                  </label>
+                </div>
+
+                <div class="switches">
+                  <label class="switch">
+                    <input type="checkbox" id="cfg-sortdate" />
+                    <span>Sort by date</span>
+                  </label>
+                  <label class="switch">
+                    <input type="checkbox" id="cfg-dedupe" checked />
+                    <span>De-dupe duplicate domains</span>
+                  </label>
+                </div>
+              </fieldset>
+
+              <div class="actions">
+                <button type="submit">Save</button>
+                <button type="button" id="config-cancel" class="secondary">Cancel</button>
+              </div>
+            </div>
+
+            <div id="config-status" class="status"></div>
+          </form>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      const form = document.getElementById("search-form");
+      const qInput = document.getElementById("q");
+      const metaEl = document.getElementById("meta");
+      const overviewEl = document.getElementById("overview");
+      const resultsEl = document.getElementById("results");
+      const moreEl = document.getElementById("more");
+
+      const configBtn = document.getElementById("config-btn");
+      const configModal = document.getElementById("config-modal");
+      const configClose = document.getElementById("config-close");
+      const configCancel = document.getElementById("config-cancel");
+      const cfgPassword = document.getElementById("cfg-password");
+      const cfgUnlock = document.getElementById("cfg-unlock");
+      const locked = document.getElementById("cfg-locked");
+      const cfgStatus = document.getElementById("config-status");
+
+      // AI fields
+      const cfgCount = document.getElementById("cfg-count");
+      const cfgTone = document.getElementById("cfg-tone");
+      const cfgSentencesLevel = document.getElementById("cfg-sentences-level");
+      const cfgSentencesOut = document.getElementById("cfg-sentences-out");
+      const cfgModel = document.getElementById("cfg-model");
+      const cfgTemp = document.getElementById("cfg-temp");
+      const cfgPrices = document.getElementById("cfg-prices");
+      const cfgProsCons = document.getElementById("cfg-proscons");
+
+      // radio
+      const styleRadios = () => [...document.querySelectorAll('input[name="style"]')];
+      const getStyle = () => (styleRadios().find(r => r.checked) || {}).value || "paragraph";
+      const setStyle = (v) => styleRadios().forEach(r => r.checked = (r.value === v));
+
+      // Google fields
+      const cfgGL = document.getElementById("cfg-gl");
+      const cfgLR = document.getElementById("cfg-lr");
+      const cfgHL = document.getElementById("cfg-hl");
+      const cfgDate = document.getElementById("cfg-date");
+      const cfgNum = document.getElementById("cfg-num");
+      const cfgSafe = document.getElementById("cfg-safe");
+      const cfgSortDate = document.getElementById("cfg-sortdate");
+      const cfgDedupe = document.getElementById("cfg-dedupe");
+
+      let lastQuery = "";
+      let nextStart = null;
+      let adminToken = ""; // stored only in-memory
+
+      // Map slider(1..10) -> sentences(1..7)
+      const levelToSentences = (level) => {
+        const map = [1,1,2,2,3,4,5,6,7,7];
+        const idx = Math.max(1, Math.min(10, Number(level))) - 1;
+        return map[idx];
+      };
+      const sentencesToLevel = (s) => {
+        const map = [1,1,2,2,3,4,5,6,7,7];
+        const i = map.findIndex(v => v === s);
+        return i === -1 ? 2 : (i + 1);
+      };
+      function updateSentenceDisplay() {
+        const s = levelToSentences(cfgSentencesLevel.value);
+        cfgSentencesOut.value = `≈ ${s} sentence${s === 1 ? "" : "s"}`;
+      }
+
+      // ---- Google search ----
+      async function search(query, start = 1) {
+        const res = await fetch(`/api/search?q=${encodeURIComponent(query)}&start=${start}`);
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.details || "Search failed");
+        return data;
+      }
+
+      // ---- AI Top List ----
+      async function aiTop(query) {
+        const res = await fetch("/api/ai-toplist", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ query })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "AI toplist failed");
+        return data; // { summary, items, notes? }
+      }
+
+      async function renderAITop(query) {
+        overviewEl.classList.add("visible");
+        overviewEl.textContent = "Generating overview…";
+        try {
+          const { summary, items, notes } = await aiTop(query);
+
+          const container = document.createElement("div");
+
+          if (summary) {
+            const p = document.createElement("p");
+            p.className = "ai-summary";
+            p.textContent = summary;
+            container.appendChild(p);
+          }
+
+          if (Array.isArray(items) && items.length) {
+            const ol = document.createElement("ol");
+            ol.className = "product-list";
+            items.forEach(txt => {
+              const li = document.createElement("li");
+              li.textContent = txt;
+              ol.appendChild(li);
+            });
+            container.appendChild(ol);
+          }
+
+          if (notes && (notes.pricing || (Array.isArray(notes.prosCons) && notes.prosCons.length))) {
+            const wrap = document.createElement("div");
+            wrap.className = "notes";
+
+            if (notes.pricing) {
+              const pr = document.createElement("div");
+              pr.className = "note-block";
+              pr.innerHTML = `<strong>Pricing:</strong> ${notes.pricing}`;
+              wrap.appendChild(pr);
+            }
+            if (Array.isArray(notes.prosCons) && notes.prosCons.length) {
+              const pc = document.createElement("div");
+              pc.className = "note-block";
+              pc.innerHTML = `<strong>Pros & Cons:</strong>`;
+              const list = document.createElement("ul");
+              notes.prosCons.forEach(row => {
+                const li = document.createElement("li");
+                const pros = (row.pros || []).join("; ");
+                const cons = (row.cons || []).join("; ");
+                li.innerHTML = `<em>${row.item}</em> — <span class="tag">Pros</span>: ${pros} • <span class="tag">Cons</span>: ${cons}`;
+                list.appendChild(li);
+              });
+              pc.appendChild(list);
+              wrap.appendChild(pc);
+            }
+            container.appendChild(wrap);
+          }
+
+          overviewEl.innerHTML = "";
+          overviewEl.appendChild(container);
+        } catch (err) {
+          overviewEl.textContent = "Failed to generate AI top list.";
+          console.error(err);
+        }
+      }
+
+      function renderGoogle(data, append = false) {
+        const items = data.items || [];
+        if (!append) resultsEl.innerHTML = "";
+
+        items.forEach(it => {
+          const div = document.createElement("div");
+          div.className = "result";
+          div.innerHTML = `
+            <a href="${it.link}" target="_blank" rel="noopener">${it.title}</a>
+            <div class="link">${it.displayLink}</div>
+            <p>${it.snippet || ""}</p>
+          `;
+          resultsEl.appendChild(div);
+        });
+
+        metaEl.textContent = data.searchInformation?.formattedTotalResults
+          ? `${data.searchInformation.formattedTotalResults} results (${data.searchInformation.formattedSearchTime}s)`
+          : "";
+
+        nextStart = data.nextStart;
+        moreEl.innerHTML = nextStart ? `<button id="loadMore">More results</button>` : "";
+
+        if (nextStart) {
+          document.getElementById("loadMore").onclick = async () => {
+            const moreData = await search(lastQuery, nextStart);
+            renderGoogle(moreData, true);
+          };
+        }
+      }
+
+      // Config modal open/close
+      function openConfig() {
+        cfgStatus.textContent = "";
+        cfgPassword.value = "";
+        adminToken = "";
+        locked.classList.add("hidden");
+        cfgTone.value = "";
+        cfgSentencesLevel.value = 2;
+        updateSentenceDisplay();
+        configModal.classList.remove("hidden");
+      }
+      function closeConfig() { configModal.classList.add("hidden"); }
+
+      configBtn.addEventListener("click", openConfig);
+      configClose.addEventListener("click", closeConfig);
+      configCancel && configCancel.addEventListener("click", closeConfig);
+      configModal.addEventListener("click", (e) => { if (e.target === configModal) closeConfig(); });
+
+      cfgSentencesLevel.addEventListener("input", updateSentenceDisplay);
+
+      // Unlock then load config
+      cfgUnlock.addEventListener("click", async () => {
+        cfgStatus.textContent = "Verifying…";
+        try {
+          const token = cfgPassword.value.trim();
+          if (!token) throw new Error("Enter a password.");
+          const verify = await fetch("/api/config/verify", {
+            method: "POST",
+            headers: { "Authorization": `Bearer ${token}` }
+          });
+          const vdata = await verify.json();
+          if (!verify.ok || !vdata.ok) throw new Error(vdata.error || "Invalid password.");
+          adminToken = token;
+
+          const res = await fetch("/api/config");
+          const d = await res.json();
+
+          // AI
+          cfgCount.value = d.aiTopCount ?? 5;
+          cfgTone.value = d.aiTone || "";
+          cfgSentencesLevel.value = sentencesToLevel(Math.max(1, Math.min(7, d.aiSummarySentences ?? 2)));
+          updateSentenceDisplay();
+          cfgModel.value = d.aiModel || "gpt-4o-mini";
+          cfgTemp.value = d.aiTemperature ?? 0.4;
+          setStyle(d.overviewStyle || "paragraph");
+          cfgPrices.checked = !!d.includePrices;
+          cfgProsCons.checked = !!d.prosCons;
+
+          // Google
+          cfgGL.value = d.googleCountry || "";
+          cfgLR.value = d.googleLanguage || "";
+          cfgHL.value = d.googleHL || "en";
+          cfgDate.value = d.googleDateRestrict || "";
+          cfgNum.value = d.googleNum ?? 10;
+          cfgSafe.value = d.googleSafe || "active";
+          cfgSortDate.checked = !!d.googleSortByDate;
+          cfgDedupe.checked = d.dedupeDomains !== false;
+
+          locked.classList.remove("hidden");
+          cfgStatus.textContent = "Unlocked.";
+        } catch (err) {
+          cfgStatus.textContent = err.message || "Unlock failed.";
+          locked.classList.add("hidden");
+        }
+      });
+
+      // Save config
+      document.getElementById("config-form").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        if (!adminToken) {
+          cfgStatus.textContent = "Please unlock first.";
+          return;
+        }
+        cfgStatus.textContent = "Saving…";
+        try {
+          const sentences = levelToSentences(cfgSentencesLevel.value);
+          const res = await fetch("/api/config", {
+            method: "PUT",
+            headers: {
+              "Content-Type": "application/json",
+              "Authorization": `Bearer ${adminToken}`
+            },
+            body: JSON.stringify({
+              // AI
+              aiTopCount: Number(cfgCount.value),
+              aiTone: cfgTone.value,
+              aiSummarySentences: Number(sentences),
+              aiModel: cfgModel.value,
+              aiTemperature: Number(cfgTemp.value),
+              overviewStyle: getStyle(),
+              includePrices: !!cfgPrices.checked,
+              prosCons: !!cfgProsCons.checked,
+              // Google
+              googleCountry: cfgGL.value.trim(),
+              googleLanguage: cfgLR.value,
+              googleHL: cfgHL.value.trim(),
+              googleDateRestrict: cfgDate.value,
+              googleNum: Number(cfgNum.value),
+              googleSafe: cfgSafe.value,
+              googleSortByDate: !!cfgSortDate.checked,
+              dedupeDomains: !!cfgDedupe.checked
+            })
+          });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.error || "Save failed");
+          cfgStatus.textContent = "Saved!";
+          setTimeout(closeConfig, 800);
+        } catch (err) {
+          cfgStatus.textContent = err.message || "Error saving config.";
+        }
+      });
+
+      // Search flow
+      form.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const query = qInput.value.trim();
+        if (!query) return;
+
+        lastQuery = query;
+        metaEl.textContent = "Searching…";
+        overviewEl.classList.remove("visible");
+        overviewEl.textContent = "";
+        resultsEl.innerHTML = "";
+        moreEl.innerHTML = "";
+
+        try {
+          const data = await search(query);
+          renderGoogle(data);
+          await renderAITop(query);
+          metaEl.textContent = "";
+        } catch (err) {
+          metaEl.textContent = "Something went wrong.";
+          console.error(err);
+        }
+      });
+    </script>
+  </body>
+</html>

@@ -1,0 +1,263 @@
+import express from "express";
+import path from "path";
+import { fileURLToPath } from "url";
+import dotenv from "dotenv";
+import axios from "axios";
+import OpenAI from "openai";
+import open from "open";
+
+dotenv.config();
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+const app = express();
+const PORT = process.env.PORT || 3000;
+
+const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+
+app.use(express.json());
+app.use(express.static(path.join(__dirname, "..", "public")));
+
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || "";
+if (!ADMIN_PASSWORD || ADMIN_PASSWORD === "change-me") {
+  console.warn("Set a strong ADMIN_PASSWORD in .env");
+}
+
+/* -------------------------
+   In-memory runtime config
+------------------------- */
+const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, Number(n)));
+
+const aiConfig = {
+  // EXISTING
+  aiTopCount: clamp(process.env.AI_TOP_COUNT || 5, 1, 12),
+  aiTone: "neutral",
+  aiSummarySentences: clamp(process.env.AI_SUMMARY_SENTENCES || 2, 1, 7),
+
+  // NEW: AI controls
+  aiModel: process.env.AI_MODEL || "gpt-4o-mini",
+  aiTemperature: Number.isFinite(Number(process.env.AI_TEMPERATURE)) ? clamp(process.env.AI_TEMPERATURE, 0, 1) : 0.4,
+  overviewStyle: "paragraph", // "paragraph" | "bulleted"
+  includePrices: false,
+  prosCons: false,
+
+  // NEW: Google controls
+  googleSafe: "active",   // "off" | "active"
+  googleCountry: "",       // gl (e.g., "us", "gb", "se"); empty = none
+  googleLanguage: "lang_en", // lr (e.g., "lang_en"); empty = none
+  googleHL: "en",          // UI language (hl)
+  googleDateRestrict: "",  // "", "d7", "m1", "y1"
+  googleNum: 10,           // 1..10
+  googleSortByDate: false, // use CSE sort by date
+  dedupeDomains: true
+};
+
+function requireAdmin(req, res, next) {
+  const auth = req.headers.authorization || "";
+  const token = auth.startsWith("Bearer ") ? auth.slice(7) : "";
+  if (!ADMIN_PASSWORD) return res.status(500).json({ error: "ADMIN_PASSWORD not configured." });
+  if (token !== ADMIN_PASSWORD) return res.status(401).json({ error: "Unauthorized" });
+  next();
+}
+
+/* ------------------ GOOGLE SEARCH ------------------ */
+app.get("/api/search", async (req, res) => {
+  try {
+    const q = (req.query.q || "").trim();
+    let start = Number(req.query.start || 1);
+    if (!q) return res.json({ items: [], searchInformation: {}, nextStart: null });
+
+    if (!Number.isFinite(start) || start < 1) start = 1;
+    if (start > 100) start = 100;
+
+    const params = {
+      key: process.env.GOOGLE_API_KEY,
+      cx: process.env.GOOGLE_CSE_ID,
+      q,
+      start,
+      num: clamp(aiConfig.googleNum, 1, 10),
+      safe: aiConfig.googleSafe,               // "off" | "active"
+      gl: aiConfig.googleCountry || undefined, // country
+      lr: aiConfig.googleLanguage || undefined,// language restrict
+      hl: aiConfig.googleHL || undefined,      // UI language
+      dateRestrict: aiConfig.googleDateRestrict || undefined,
+      sort: aiConfig.googleSortByDate ? "date" : undefined
+    };
+
+    const { data } = await axios.get("https://www.googleapis.com/customsearch/v1", {
+      params,
+      timeout: 12000
+    });
+
+    const rawItems = (data.items || []).map(it => ({
+      title: it.title,
+      link: it.link,
+      snippet: it.snippet,
+      displayLink: it.displayLink
+    }));
+
+    // Optional: de-dupe by domain (displayLink)
+    const items = aiConfig.dedupeDomains
+      ? Array.from(new Map(rawItems.map(it => [it.displayLink, it])).values())
+      : rawItems;
+
+    res.json({
+      items,
+      searchInformation: data.searchInformation || {},
+      nextStart: data.queries?.nextPage?.[0]?.startIndex || null
+    });
+  } catch (err) {
+    const status = err.response?.status || 500;
+    const details = err.response?.data?.error?.message || err.message;
+    console.error("Google Search API error:", status, details);
+    res.status(500).json({ error: "Search failed", status, details });
+  }
+});
+
+/* ------------------ CONFIG ENDPOINTS ------------------ */
+app.get("/api/config", (_req, res) => {
+  res.json(aiConfig);
+});
+
+app.post("/api/config/verify", requireAdmin, (_req, res) => {
+  res.json({ ok: true });
+});
+
+app.put("/api/config", requireAdmin, (req, res) => {
+  try {
+    const {
+      aiTopCount, aiTone, aiSummarySentences,
+      aiModel, aiTemperature, overviewStyle, includePrices, prosCons,
+      googleSafe, googleCountry, googleLanguage, googleHL, googleDateRestrict,
+      googleNum, googleSortByDate, dedupeDomains
+    } = req.body || {};
+
+    if (aiTopCount !== undefined) {
+      const n = clamp(aiTopCount, 1, 12);
+      aiConfig.aiTopCount = n;
+    }
+
+    if (typeof aiTone === "string") aiConfig.aiTone = aiTone.trim().slice(0, 60) || aiConfig.aiTone;
+
+    if (aiSummarySentences !== undefined) {
+      const s = clamp(aiSummarySentences, 1, 7);
+      aiConfig.aiSummarySentences = s;
+    }
+
+    if (typeof aiModel === "string" && aiModel.trim()) aiConfig.aiModel = aiModel.trim();
+    if (aiTemperature !== undefined) aiConfig.aiTemperature = clamp(aiTemperature, 0, 1);
+
+    if (overviewStyle === "paragraph" || overviewStyle === "bulleted") aiConfig.overviewStyle = overviewStyle;
+    if (includePrices !== undefined) aiConfig.includePrices = !!includePrices;
+    if (prosCons !== undefined) aiConfig.prosCons = !!prosCons;
+
+    if (googleSafe === "off" || googleSafe === "active") aiConfig.googleSafe = googleSafe;
+    if (typeof googleCountry === "string") aiConfig.googleCountry = googleCountry.trim().toLowerCase();
+    if (typeof googleLanguage === "string") aiConfig.googleLanguage = googleLanguage.trim();
+    if (typeof googleHL === "string") aiConfig.googleHL = googleHL.trim();
+    if (["", "d7", "m1", "y1"].includes(googleDateRestrict)) aiConfig.googleDateRestrict = googleDateRestrict;
+
+    if (googleNum !== undefined) aiConfig.googleNum = clamp(googleNum, 1, 10);
+    if (googleSortByDate !== undefined) aiConfig.googleSortByDate = !!googleSortByDate;
+    if (dedupeDomains !== undefined) aiConfig.dedupeDomains = !!dedupeDomains;
+
+    res.json({ ok: true, ...aiConfig });
+  } catch (err) {
+    console.error("Config update error:", err.message);
+    res.status(500).json({ error: "Config update failed." });
+  }
+});
+
+/* ------------------ AI TOP LIST ------------------ */
+app.post("/api/ai-toplist", async (req, res) => {
+  try {
+    const { query } = req.body || {};
+    const q = String(query || "").trim();
+    if (!q) return res.status(400).json({ error: "Missing query" });
+
+    const {
+      aiTopCount, aiTone, aiSummarySentences,
+      aiModel, aiTemperature, overviewStyle, includePrices, prosCons
+    } = aiConfig;
+
+    const styleClause = overviewStyle === "bulleted"
+      ? "Use a compact bullet-style summary separated by line breaks (no markdown)."
+      : "Use a compact paragraph summary.";
+
+    const extrasClause = `
+If possible, also include a "notes" object:
+{
+  "pricing": ${includePrices ? `"Very rough price guidance if broadly known (no guarantees)."` : "null"},
+  "prosCons": ${prosCons ? `[
+      {"item": "Name (Brand)", "pros": ["short, evidence-leaning"], "cons": ["short, evidence-leaning"]}
+  ]` : "null"}
+}
+If you don't have info, set fields to null.`.trim();
+
+    const system = `
+You are an expert product researcher.
+
+Task: Given a user query, respond in STRICT JSON with this shape:
+{
+  "summary": "<Up to ${aiSummarySentences} sentence(s) in a ${aiTone} tone. ${styleClause}>",
+  "items": ["Product 1 (Brand)", "Product 2 (Brand)", "... up to ${aiTopCount} items"],
+  "notes": {
+    "pricing": string|null,
+    "prosCons": [{"item": string, "pros": string[], "cons": string[]}]|null
+  }
+}
+
+Rules:
+- Keep the overview to a maximum of ${aiSummarySentences} sentence(s).
+- Return ${aiTopCount} products/services if possible (cap 12).
+- No markdown, no extra fields, no numbering inside "items".
+- Be concise, practical, and up-to-date to the extent of your training cutoff.
+${extrasClause}
+`.trim();
+
+    const completion = await openai.chat.completions.create({
+      model: aiModel,
+      messages: [
+        { role: "system", content: system },
+        { role: "user", content: `User query: "${q}"` }
+      ],
+      temperature: aiTemperature
+    });
+
+    let data;
+    try {
+      data = JSON.parse(completion.choices?.[0]?.message?.content || "{}");
+    } catch {
+      data = { summary: "", items: [], notes: null };
+    }
+
+    const cleanedItems = Array.isArray(data.items)
+      ? data.items
+          .slice(0, aiTopCount)
+          .map(s => String(s || "").replace(/^\s*[\d①-⑳]+\s*[\).:-]?\s*/i, "").trim())
+          .filter(Boolean)
+      : [];
+
+    res.json({
+      summary: (data.summary || "").trim(),
+      items: cleanedItems,
+      notes: data.notes || null
+    });
+  } catch (err) {
+    const status = err.response?.status || 500;
+    const details = err.response?.data || err.message;
+    console.error("AI Top List error:", status, details);
+    res.status(500).json({ error: "AI toplist failed", status, details });
+  }
+});
+
+app.listen(PORT, async () => {
+  const url = `http://localhost:${PORT}`;
+  console.log(`Server running on ${url}`);
+  try {
+    await open(url);
+  } catch {
+    console.log("Could not open browser automatically.");
+  }
+});
