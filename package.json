@@ -1,6 +1,7 @@
 {
   "name": "ai-google-search",
   "version": "1.0.0",
+  "type": "module",
   "description": "Simple Google Search and ChatGPT AI Overview",
   "main": "server/index.js",
   "scripts": {
