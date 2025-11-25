@@ -304,6 +304,10 @@ legend {
   height: 18px;
 }
 
+.preset-row {
+  margin-bottom: 8px;
+}
+
 /* ---------------- Tabs ---------------- */
 
 .tabs {

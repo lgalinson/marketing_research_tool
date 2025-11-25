@@ -46,6 +46,19 @@
 
             <!-- Locked section (hidden until unlock succeeds) -->
             <div id="cfg-locked" class="locked">
+              <!-- Preset dropdown -->
+              <div class="preset-row">
+                <label class="field">
+                  <span>Load preset from history</span>
+                  <select id="cfg-preset">
+                    <option value="">— Select a preset —</option>
+                  </select>
+                  <small class="hint" id="cfg-preset-hint">
+                    Presets are built from past config changes and sorted by last used.
+                  </small>
+                </label>
+              </div>
+
               <!-- Tabs -->
               <div class="tabs">
                 <button type="button" class="tab active" data-tab="ai">AI Overview</button>
@@ -88,6 +101,7 @@
                       <textarea
                         id="cfg-custom-ai"
                         rows="3"
+                        placeholder="E.g., Focus on B2B SaaS tools and emphasize CAC, LTV, and payback period. Ignore consumer options."
                       ></textarea>
                       <small class="hint">
                         If you enter text here, the AI will prioritize these instructions over tone, style, and length.
@@ -237,6 +251,11 @@
       const locked = document.getElementById("cfg-locked");
       const cfgStatus = document.getElementById("config-status");
 
+      // Presets
+      const cfgPreset = document.getElementById("cfg-preset");
+      const cfgPresetHint = document.getElementById("cfg-preset-hint");
+      let presetsCache = [];
+
       // AI fields
       const cfgCount = document.getElementById("cfg-count");
       const cfgTone = document.getElementById("cfg-tone");
@@ -297,6 +316,85 @@
           const panel = document.getElementById(`tab-${target}`);
           if (panel) panel.classList.add("active");
         });
+      });
+
+      // ---- Apply config object to UI ----
+      function applyConfigToUI(d) {
+        if (!d) return;
+        // AI
+        cfgCount.value = d.aiTopCount ?? 5;
+        cfgTone.value = d.aiTone || "";
+        cfgSentencesLevel.value = sentencesToLevel(Math.max(1, Math.min(7, d.aiSummarySentences ?? 2)));
+        updateSentenceDisplay();
+        cfgModel.value = d.aiModel || "gpt-4o-mini";
+        cfgTemp.value = d.aiTemperature ?? 0.4;
+        setStyle(d.overviewStyle || "paragraph");
+        cfgPrices.checked = !!d.includePrices;
+        cfgProsCons.checked = !!d.prosCons;
+        cfgCustomAI.value = d.aiCustomInstructions || "";
+
+        // Google
+        cfgGL.value = d.googleCountry || "";
+        cfgLR.value = d.googleLanguage || "";
+        cfgHL.value = d.googleHL || "en";
+        cfgDate.value = d.googleDateRestrict || "";
+        cfgNum.value = d.googleNum ?? 10;
+        cfgSafe.value = d.googleSafe || "active";
+        cfgSortDate.checked = !!d.googleSortByDate;
+        cfgDedupe.checked = d.dedupeDomains !== false;
+      }
+
+      // ---- Load presets from server ----
+      async function loadPresets() {
+        cfgPreset.innerHTML = `<option value="">— Select a preset —</option>`;
+        cfgPresetHint.textContent = "Presets are built from past config changes and sorted by last used.";
+        presetsCache = [];
+
+        try {
+          const res = await fetch("/api/config-presets", {
+            headers: { "Authorization": `Bearer ${adminToken}` }
+          });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.error || "Failed to load presets.");
+
+          const presets = data.presets || [];
+          presetsCache = presets;
+
+          presets.forEach((p, idx) => {
+            const opt = document.createElement("option");
+            const last = new Date(p.lastUsed);
+            const labelDate = isNaN(last.getTime())
+              ? p.lastUsed
+              : last.toLocaleString();
+            const tone = p.config.aiTone || "default tone";
+            opt.value = String(idx);
+            opt.textContent = `Preset ${idx + 1} — ${labelDate} — tone: ${tone}`;
+            cfgPreset.appendChild(opt);
+          });
+
+          if (!presets.length) {
+            cfgPresetHint.textContent = "No presets yet. Change and save config to create them.";
+          } else {
+            cfgPresetHint.textContent = "Choose a preset to load its AI + Google settings (won't save until you click Save).";
+          }
+        } catch (err) {
+          cfgPresetHint.textContent = err.message || "Failed to load presets.";
+        }
+      }
+
+      cfgPreset.addEventListener("change", () => {
+        const idx = cfgPreset.value;
+        if (!idx) {
+          cfgPresetHint.textContent = "Presets are built from past config changes and sorted by last used.";
+          return;
+        }
+        const preset = presetsCache[Number(idx)];
+        if (!preset) return;
+        applyConfigToUI(preset.config);
+
+        const last = new Date(preset.lastUsed);
+        const lastStr = isNaN(last.getTime()) ? preset.lastUsed : last.toLocaleString();
+        cfgPresetHint.textContent = `Last used: ${lastStr} • Used ${preset.count} time(s).`;
       });
 
       // ---- Google search ----
@@ -427,6 +525,11 @@
         document.querySelector('.tab[data-tab="ai"]').classList.add("active");
         document.getElementById("tab-ai").classList.add("active");
 
+        // reset presets UI
+        cfgPreset.value = "";
+        presetsCache = [];
+        cfgPresetHint.textContent = "Presets are built from past config changes and sorted by last used.";
+
         configModal.classList.remove("hidden");
       }
       function closeConfig() { configModal.classList.add("hidden"); }
@@ -438,7 +541,7 @@
 
       cfgSentencesLevel.addEventListener("input", updateSentenceDisplay);
 
-      // Unlock then load config
+      // Unlock then load config + presets
       cfgUnlock.addEventListener("click", async () => {
         cfgStatus.textContent = "Verifying…";
         try {
@@ -454,31 +557,13 @@
 
           const res = await fetch("/api/config");
           const d = await res.json();
-
-          // AI
-          cfgCount.value = d.aiTopCount ?? 5;
-          cfgTone.value = d.aiTone || "";
-          cfgSentencesLevel.value = sentencesToLevel(Math.max(1, Math.min(7, d.aiSummarySentences ?? 2)));
-          updateSentenceDisplay();
-          cfgModel.value = d.aiModel || "gpt-4o-mini";
-          cfgTemp.value = d.aiTemperature ?? 0.4;
-          setStyle(d.overviewStyle || "paragraph");
-          cfgPrices.checked = !!d.includePrices;
-          cfgProsCons.checked = !!d.prosCons;
-          cfgCustomAI.value = d.aiCustomInstructions || "";
-
-          // Google
-          cfgGL.value = d.googleCountry || "";
-          cfgLR.value = d.googleLanguage || "";
-          cfgHL.value = d.googleHL || "en";
-          cfgDate.value = d.googleDateRestrict || "";
-          cfgNum.value = d.googleNum ?? 10;
-          cfgSafe.value = d.googleSafe || "active";
-          cfgSortDate.checked = !!d.googleSortByDate;
-          cfgDedupe.checked = d.dedupeDomains !== false;
+          applyConfigToUI(d);
 
           locked.classList.remove("hidden");
           cfgStatus.textContent = "Unlocked.";
+
+          // load presets after unlock
+          await loadPresets();
         } catch (err) {
           cfgStatus.textContent = err.message || "Unlock failed.";
           locked.classList.add("hidden");

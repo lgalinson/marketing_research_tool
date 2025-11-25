@@ -59,7 +59,7 @@ function logEvent(type, payload = {}) {
 const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, Number(n)));
 
 const aiConfig = {
-  // EXISTING
+  // BASIC AI
   aiTopCount: clamp(process.env.AI_TOP_COUNT || 5, 1, 12),
   aiTone: "neutral",
   aiSummarySentences: clamp(process.env.AI_SUMMARY_SENTENCES || 2, 1, 7),
@@ -73,17 +73,17 @@ const aiConfig = {
   includePrices: false,
   prosCons: false,
 
-  // NEW: custom AI instructions (override tone/style/etc if present)
+  // Custom AI override
   aiCustomInstructions: "",
 
   // Google controls
   googleSafe: "active",       // "off" | "active"
-  googleCountry: "",          // gl (e.g., "us", "gb", "se"); empty = none
-  googleLanguage: "lang_en",  // lr (e.g., "lang_en"); empty = none
-  googleHL: "en",             // UI language (hl)
+  googleCountry: "",          // gl (e.g., "us", "gb", "se")
+  googleLanguage: "lang_en",  // lr (e.g., "lang_en")
+  googleHL: "en",             // hl
   googleDateRestrict: "",     // "", "d7", "m1", "y1"
   googleNum: 10,              // 1..10
-  googleSortByDate: false,    // use CSE sort by date
+  googleSortByDate: false,
   dedupeDomains: true
 };
 
@@ -206,7 +206,9 @@ app.put("/api/config", requireAdmin, (req, res) => {
       aiConfig.aiTopCount = n;
     }
 
-    if (typeof aiTone === "string") aiConfig.aiTone = aiTone.trim().slice(0, 60) || aiConfig.aiTone;
+    if (typeof aiTone === "string") {
+      aiConfig.aiTone = aiTone.trim().slice(0, 60) || aiConfig.aiTone;
+    }
 
     if (aiSummarySentences !== undefined) {
       const s = clamp(aiSummarySentences, 1, 7);
@@ -220,7 +222,6 @@ app.put("/api/config", requireAdmin, (req, res) => {
     if (includePrices !== undefined) aiConfig.includePrices = !!includePrices;
     if (prosCons !== undefined) aiConfig.prosCons = !!prosCons;
 
-    // NEW: save custom instructions (trim + cap length)
     if (typeof aiCustomInstructions === "string") {
       aiConfig.aiCustomInstructions = aiCustomInstructions.trim().slice(0, 4000);
     }
@@ -252,6 +253,88 @@ app.put("/api/config", requireAdmin, (req, res) => {
     });
 
     res.status(500).json({ error: "Config update failed." });
+  }
+});
+
+/* ------------------ CONFIG PRESETS FROM LOGS ------------------ */
+
+/** Deep-sorts an object so JSON.stringify is stable. */
+function sortObjectDeep(value) {
+  if (Array.isArray(value)) {
+    return value.map(sortObjectDeep);
+  } else if (value && typeof value === "object") {
+    const out = {};
+    Object.keys(value).sort().forEach((k) => {
+      out[k] = sortObjectDeep(value[k]);
+    });
+    return out;
+  }
+  return value;
+}
+
+/**
+ * GET /api/config-presets
+ * Returns unique config snapshots from past config-update logs.
+ * Requires admin auth.
+ */
+app.get("/api/config-presets", requireAdmin, (req, res) => {
+  try {
+    if (!fs.existsSync(LOG_DIR)) {
+      return res.json({ presets: [] });
+    }
+
+    const files = fs.readdirSync(LOG_DIR).filter(f => f.startsWith("events-") && f.endsWith(".jsonl"));
+    const map = new Map(); // key -> { config, firstUsed, lastUsed, count }
+
+    for (const file of files) {
+      const fullPath = path.join(LOG_DIR, file);
+      const content = fs.readFileSync(fullPath, "utf8");
+      const lines = content.split("\n");
+      for (const line of lines) {
+        if (!line.trim()) continue;
+        let rec;
+        try {
+          rec = JSON.parse(line);
+        } catch {
+          continue;
+        }
+        if (rec.type !== "config-update" || !rec.config) continue;
+
+        const ts = rec.ts || new Date().toISOString();
+        const sortedCfg = sortObjectDeep(rec.config);
+        const key = JSON.stringify(sortedCfg);
+
+        if (!map.has(key)) {
+          map.set(key, {
+            config: sortedCfg,
+            firstUsed: ts,
+            lastUsed: ts,
+            count: 1
+          });
+        } else {
+          const slot = map.get(key);
+          slot.count += 1;
+          if (ts < slot.firstUsed) slot.firstUsed = ts;
+          if (ts > slot.lastUsed) slot.lastUsed = ts;
+        }
+      }
+    }
+
+    const presets = Array.from(map.values())
+      .sort((a, b) => (a.lastUsed < b.lastUsed ? 1 : -1))
+      .slice(0, 50)
+      .map((p, idx) => ({
+        id: idx,
+        config: p.config,
+        firstUsed: p.firstUsed,
+        lastUsed: p.lastUsed,
+        count: p.count
+      }));
+
+    res.json({ presets });
+  } catch (err) {
+    console.error("Preset build error:", err.message);
+    res.status(500).json({ error: "Failed to load presets." });
   }
 });
 
