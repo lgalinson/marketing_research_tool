@@ -46,129 +46,167 @@
 
             <!-- Locked section (hidden until unlock succeeds) -->
             <div id="cfg-locked" class="locked">
-              <fieldset>
-                <legend>AI Overview</legend>
+              <!-- Tabs -->
+              <div class="tabs">
+                <button type="button" class="tab active" data-tab="ai">AI Overview</button>
+                <button type="button" class="tab" data-tab="google">Google Search</button>
+              </div>
 
-                <label class="field">
-                  <span>Top List Count (1–12)</span>
-                  <input type="number" id="cfg-count" min="1" max="12" required />
-                </label>
+              <div class="tab-panels">
+                <!-- AI TAB -->
+                <section id="tab-ai" class="tab-panel active">
+                  <fieldset>
+                    <legend>Quick AI Overview</legend>
 
-                <label class="field">
-                  <span>Summary Tone</span>
-                  <input type="text" id="cfg-tone" placeholder="friendly, academic, blunt…" />
-                </label>
+                    <p class="subtext">
+                      These settings affect how the AI overview and toplist are generated. Custom instructions override everything else.
+                    </p>
 
-                <!-- Sentence length: 1–10 levels => 1–7 sentences -->
-                <label class="field">
-                  <span>Overview Length</span>
-                  <div class="range-row">
-                    <input type="range" id="cfg-sentences-level" min="1" max="10" step="1" />
-                    <output id="cfg-sentences-out" for="cfg-sentences-level">≈ 2 sentences</output>
-                  </div>
-                  <small class="hint">1 = very short • 10 = longest (≈ 7 sentences)</small>
-                </label>
+                    <div class="grid-2">
+                      <label class="field">
+                        <span>Top List Count (1–12)</span>
+                        <input type="number" id="cfg-count" min="1" max="12" required />
+                      </label>
 
-                <div class="row">
-                  <label class="field radio">
-                    <span>Overview Style</span>
-                    <div class="radio-row">
-                      <label><input type="radio" name="style" value="paragraph" checked /> Paragraph</label>
-                      <label><input type="radio" name="style" value="bulleted" /> Bulleted</label>
+                      <label class="field">
+                        <span>Summary Tone</span>
+                        <input type="text" id="cfg-tone" placeholder="friendly, academic, blunt…" />
+                      </label>
                     </div>
-                  </label>
-                </div>
 
-                <div class="switches">
-                  <label class="switch">
-                    <input type="checkbox" id="cfg-prices" />
-                    <span>Include rough price guidance</span>
-                  </label>
-                  <label class="switch">
-                    <input type="checkbox" id="cfg-proscons" />
-                    <span>Add pros & cons (per item)</span>
-                  </label>
-                </div>
+                    <label class="field">
+                      <span>Overview Length</span>
+                      <div class="range-row">
+                        <input type="range" id="cfg-sentences-level" min="1" max="10" step="1" />
+                        <output id="cfg-sentences-out" for="cfg-sentences-level">≈ 2 sentences</output>
+                      </div>
+                      <small class="hint">1 = very short • 10 = longest (≈ 7 sentences)</small>
+                    </label>
 
-                <div class="grid-2">
-                  <label class="field">
-                    <span>Model</span>
-                    <select id="cfg-model">
-                      <option value="gpt-4o-mini">gpt-4o-mini</option>
-                      <option value="gpt-4o">gpt-4o</option>
-                      <option value="gpt-4.1-mini">gpt-4.1-mini</option>
-                      <option value="gpt-4.1">gpt-4.1</option>
-                    </select>
-                  </label>
-                  <label class="field">
-                    <span>Creativity (temperature)</span>
-                    <input type="range" id="cfg-temp" min="0" max="1" step="0.05" />
-                    <small class="hint">Lower = precise • Higher = creative</small>
-                  </label>
-                </div>
-              </fieldset>
+                    <label class="field">
+                      <span>Custom AI Instructions (override other settings if filled)</span>
+                      <textarea
+                        id="cfg-custom-ai"
+                        rows="3"
+                      ></textarea>
+                      <small class="hint">
+                        If you enter text here, the AI will prioritize these instructions over tone, style, and length.
+                      </small>
+                    </label>
+                  </fieldset>
 
-              <fieldset>
-                <legend>Google Search</legend>
+                  <fieldset>
+                    <legend>Advanced AI Options</legend>
 
-                <div class="grid-2">
-                  <label class="field">
-                    <span>Country (gl)</span>
-                    <input id="cfg-gl" placeholder="us, gb, se… (blank = none)" />
-                  </label>
-                  <label class="field">
-                    <span>Language Restrict (lr)</span>
-                    <select id="cfg-lr">
-                      <option value="">None</option>
-                      <option value="lang_en">English</option>
-                      <option value="lang_es">Spanish</option>
-                      <option value="lang_fr">French</option>
-                      <option value="lang_de">German</option>
-                    </select>
-                  </label>
-                </div>
+                    <div class="row">
+                      <label class="field radio">
+                        <span>Overview Style</span>
+                        <div class="radio-row">
+                          <label><input type="radio" name="style" value="paragraph" checked /> Paragraph</label>
+                          <label><input type="radio" name="style" value="bulleted" /> Bulleted</label>
+                        </div>
+                      </label>
+                    </div>
 
-                <div class="grid-2">
-                  <label class="field">
-                    <span>UI Language (hl)</span>
-                    <input id="cfg-hl" placeholder="en, es, fr…" />
-                  </label>
-                  <label class="field">
-                    <span>Date Range</span>
-                    <select id="cfg-date">
-                      <option value="">Any time</option>
-                      <option value="d7">Past 7 days</option>
-                      <option value="m1">Past month</option>
-                      <option value="y1">Past year</option>
-                    </select>
-                  </label>
-                </div>
+                    <div class="switches">
+                      <label class="switch">
+                        <input type="checkbox" id="cfg-prices" />
+                        <span>Include rough price guidance</span>
+                      </label>
+                      <label class="switch">
+                        <input type="checkbox" id="cfg-proscons" />
+                        <span>Add pros &amp; cons (per item)</span>
+                      </label>
+                    </div>
 
-                <div class="grid-2">
-                  <label class="field">
-                    <span>Results per page</span>
-                    <input type="number" id="cfg-num" min="1" max="10" />
-                  </label>
-                  <label class="field">
-                    <span>SafeSearch</span>
-                    <select id="cfg-safe">
-                      <option value="active">Active</option>
-                      <option value="off">Off</option>
-                    </select>
-                  </label>
-                </div>
+                    <div class="grid-2">
+                      <label class="field">
+                        <span>Model</span>
+                        <select id="cfg-model">
+                          <option value="gpt-4o-mini">gpt-4o-mini</option>
+                          <option value="gpt-4o">gpt-4o</option>
+                          <option value="gpt-4.1-mini">gpt-4.1-mini</option>
+                          <option value="gpt-4.1">gpt-4.1</option>
+                        </select>
+                      </label>
 
-                <div class="switches">
-                  <label class="switch">
-                    <input type="checkbox" id="cfg-sortdate" />
-                    <span>Sort by date</span>
-                  </label>
-                  <label class="switch">
-                    <input type="checkbox" id="cfg-dedupe" checked />
-                    <span>De-dupe duplicate domains</span>
-                  </label>
-                </div>
-              </fieldset>
+                      <label class="field">
+                        <span>Creativity (temperature)</span>
+                        <input type="range" id="cfg-temp" min="0" max="1" step="0.05" />
+                        <small class="hint">Lower = precise • Higher = creative</small>
+                      </label>
+                    </div>
+                  </fieldset>
+                </section>
+
+                <!-- GOOGLE TAB -->
+                <section id="tab-google" class="tab-panel">
+                  <fieldset>
+                    <legend>Google Search Settings</legend>
+                    <p class="subtext">
+                      Control where Google results come from and how fresh they are.
+                    </p>
+
+                    <div class="grid-2">
+                      <label class="field">
+                        <span>Country (gl)</span>
+                        <input id="cfg-gl" placeholder="us, gb, se… (blank = none)" />
+                      </label>
+                      <label class="field">
+                        <span>Language Restrict (lr)</span>
+                        <select id="cfg-lr">
+                          <option value="">None</option>
+                          <option value="lang_en">English</option>
+                          <option value="lang_es">Spanish</option>
+                          <option value="lang_fr">French</option>
+                          <option value="lang_de">German</option>
+                        </select>
+                      </label>
+                    </div>
+
+                    <div class="grid-2">
+                      <label class="field">
+                        <span>UI Language (hl)</span>
+                        <input id="cfg-hl" placeholder="en, es, fr…" />
+                      </label>
+                      <label class="field">
+                        <span>Date Range</span>
+                        <select id="cfg-date">
+                          <option value="">Any time</option>
+                          <option value="d7">Past 7 days</option>
+                          <option value="m1">Past month</option>
+                          <option value="y1">Past year</option>
+                        </select>
+                      </label>
+                    </div>
+
+                    <div class="grid-2">
+                      <label class="field">
+                        <span>Results per page</span>
+                        <input type="number" id="cfg-num" min="1" max="10" />
+                      </label>
+                      <label class="field">
+                        <span>SafeSearch</span>
+                        <select id="cfg-safe">
+                          <option value="active">Active</option>
+                          <option value="off">Off</option>
+                        </select>
+                      </label>
+                    </div>
+
+                    <div class="switches">
+                      <label class="switch">
+                        <input type="checkbox" id="cfg-sortdate" />
+                        <span>Sort by date</span>
+                      </label>
+                      <label class="switch">
+                        <input type="checkbox" id="cfg-dedupe" checked />
+                        <span>De-dupe duplicate domains</span>
+                      </label>
+                    </div>
+                  </fieldset>
+                </section>
+              </div>
 
               <div class="actions">
                 <button type="submit">Save</button>
@@ -208,6 +246,7 @@
       const cfgTemp = document.getElementById("cfg-temp");
       const cfgPrices = document.getElementById("cfg-prices");
       const cfgProsCons = document.getElementById("cfg-proscons");
+      const cfgCustomAI = document.getElementById("cfg-custom-ai");
 
       // radio
       const styleRadios = () => [...document.querySelectorAll('input[name="style"]')];
@@ -243,6 +282,22 @@
         const s = levelToSentences(cfgSentencesLevel.value);
         cfgSentencesOut.value = `≈ ${s} sentence${s === 1 ? "" : "s"}`;
       }
+
+      // ---- Tabs ----
+      const tabButtons = document.querySelectorAll("#cfg-locked .tab");
+      const tabPanels = document.querySelectorAll("#cfg-locked .tab-panel");
+
+      tabButtons.forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const target = btn.getAttribute("data-tab");
+          tabButtons.forEach((b) => b.classList.remove("active"));
+          tabPanels.forEach((panel) => panel.classList.remove("active"));
+
+          btn.classList.add("active");
+          const panel = document.getElementById(`tab-${target}`);
+          if (panel) panel.classList.add("active");
+        });
+      });
 
       // ---- Google search ----
       async function search(query, start = 1) {
@@ -365,6 +420,13 @@
         cfgTone.value = "";
         cfgSentencesLevel.value = 2;
         updateSentenceDisplay();
+
+        // reset tabs to AI on open
+        tabButtons.forEach((b) => b.classList.remove("active"));
+        tabPanels.forEach((p) => p.classList.remove("active"));
+        document.querySelector('.tab[data-tab="ai"]').classList.add("active");
+        document.getElementById("tab-ai").classList.add("active");
+
         configModal.classList.remove("hidden");
       }
       function closeConfig() { configModal.classList.add("hidden"); }
@@ -403,6 +465,7 @@
           setStyle(d.overviewStyle || "paragraph");
           cfgPrices.checked = !!d.includePrices;
           cfgProsCons.checked = !!d.prosCons;
+          cfgCustomAI.value = d.aiCustomInstructions || "";
 
           // Google
           cfgGL.value = d.googleCountry || "";
@@ -448,6 +511,7 @@
               overviewStyle: getStyle(),
               includePrices: !!cfgPrices.checked,
               prosCons: !!cfgProsCons.checked,
+              aiCustomInstructions: cfgCustomAI.value,
               // Google
               googleCountry: cfgGL.value.trim(),
               googleLanguage: cfgLR.value,

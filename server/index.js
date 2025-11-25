@@ -5,6 +5,7 @@ import dotenv from "dotenv";
 import axios from "axios";
 import OpenAI from "openai";
 import open from "open";
+import fs from "fs";
 
 dotenv.config();
 
@@ -25,6 +26,34 @@ if (!ADMIN_PASSWORD || ADMIN_PASSWORD === "change-me") {
 }
 
 /* -------------------------
+   Simple JSONL logger
+------------------------- */
+
+const LOG_DIR = path.join(__dirname, "..", "logs");
+
+function logEvent(type, payload = {}) {
+  try {
+    if (!fs.existsSync(LOG_DIR)) {
+      fs.mkdirSync(LOG_DIR, { recursive: true });
+    }
+    const date = new Date().toISOString().slice(0, 10); // YYYY-MM-DD
+    const file = path.join(LOG_DIR, `events-${date}.jsonl`);
+
+    const record = {
+      ts: new Date().toISOString(),
+      type,
+      ...payload
+    };
+
+    fs.appendFile(file, JSON.stringify(record) + "\n", (err) => {
+      if (err) console.error("Log write error:", err.message);
+    });
+  } catch (err) {
+    console.error("Log error:", err.message);
+  }
+}
+
+/* -------------------------
    In-memory runtime config
 ------------------------- */
 const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, Number(n)));
@@ -35,21 +64,26 @@ const aiConfig = {
   aiTone: "neutral",
   aiSummarySentences: clamp(process.env.AI_SUMMARY_SENTENCES || 2, 1, 7),
 
-  // NEW: AI controls
+  // AI controls
   aiModel: process.env.AI_MODEL || "gpt-4o-mini",
-  aiTemperature: Number.isFinite(Number(process.env.AI_TEMPERATURE)) ? clamp(process.env.AI_TEMPERATURE, 0, 1) : 0.4,
+  aiTemperature: Number.isFinite(Number(process.env.AI_TEMPERATURE))
+    ? clamp(process.env.AI_TEMPERATURE, 0, 1)
+    : 0.4,
   overviewStyle: "paragraph", // "paragraph" | "bulleted"
   includePrices: false,
   prosCons: false,
 
-  // NEW: Google controls
-  googleSafe: "active",   // "off" | "active"
-  googleCountry: "",       // gl (e.g., "us", "gb", "se"); empty = none
-  googleLanguage: "lang_en", // lr (e.g., "lang_en"); empty = none
-  googleHL: "en",          // UI language (hl)
-  googleDateRestrict: "",  // "", "d7", "m1", "y1"
-  googleNum: 10,           // 1..10
-  googleSortByDate: false, // use CSE sort by date
+  // NEW: custom AI instructions (override tone/style/etc if present)
+  aiCustomInstructions: "",
+
+  // Google controls
+  googleSafe: "active",       // "off" | "active"
+  googleCountry: "",          // gl (e.g., "us", "gb", "se"); empty = none
+  googleLanguage: "lang_en",  // lr (e.g., "lang_en"); empty = none
+  googleHL: "en",             // UI language (hl)
+  googleDateRestrict: "",     // "", "d7", "m1", "y1"
+  googleNum: 10,              // 1..10
+  googleSortByDate: false,    // use CSE sort by date
   dedupeDomains: true
 };
 
@@ -63,10 +97,13 @@ function requireAdmin(req, res, next) {
 
 /* ------------------ GOOGLE SEARCH ------------------ */
 app.get("/api/search", async (req, res) => {
+  const q = (req.query.q || "").trim();
+  let start = Number(req.query.start || 1);
+
   try {
-    const q = (req.query.q || "").trim();
-    let start = Number(req.query.start || 1);
-    if (!q) return res.json({ items: [], searchInformation: {}, nextStart: null });
+    if (!q) {
+      return res.json({ items: [], searchInformation: {}, nextStart: null });
+    }
 
     if (!Number.isFinite(start) || start < 1) start = 1;
     if (start > 100) start = 100;
@@ -77,10 +114,10 @@ app.get("/api/search", async (req, res) => {
       q,
       start,
       num: clamp(aiConfig.googleNum, 1, 10),
-      safe: aiConfig.googleSafe,               // "off" | "active"
-      gl: aiConfig.googleCountry || undefined, // country
-      lr: aiConfig.googleLanguage || undefined,// language restrict
-      hl: aiConfig.googleHL || undefined,      // UI language
+      safe: aiConfig.googleSafe,
+      gl: aiConfig.googleCountry || undefined,
+      lr: aiConfig.googleLanguage || undefined,
+      hl: aiConfig.googleHL || undefined,
       dateRestrict: aiConfig.googleDateRestrict || undefined,
       sort: aiConfig.googleSortByDate ? "date" : undefined
     };
@@ -97,10 +134,28 @@ app.get("/api/search", async (req, res) => {
       displayLink: it.displayLink
     }));
 
-    // Optional: de-dupe by domain (displayLink)
     const items = aiConfig.dedupeDomains
       ? Array.from(new Map(rawItems.map(it => [it.displayLink, it])).values())
       : rawItems;
+
+    logEvent("search", {
+      query: q,
+      start,
+      ip: req.ip,
+      userAgent: req.get("user-agent"),
+      googleConfig: {
+        num: params.num,
+        safe: params.safe,
+        gl: params.gl,
+        lr: params.lr,
+        hl: params.hl,
+        dateRestrict: params.dateRestrict,
+        sort: params.sort,
+        dedupeDomains: aiConfig.dedupeDomains
+      },
+      resultsCount: items.length,
+      searchInfo: data.searchInformation || null
+    });
 
     res.json({
       items,
@@ -111,6 +166,14 @@ app.get("/api/search", async (req, res) => {
     const status = err.response?.status || 500;
     const details = err.response?.data?.error?.message || err.message;
     console.error("Google Search API error:", status, details);
+
+    logEvent("error-search", {
+      query: q,
+      start,
+      status,
+      details
+    });
+
     res.status(500).json({ error: "Search failed", status, details });
   }
 });
@@ -120,7 +183,11 @@ app.get("/api/config", (_req, res) => {
   res.json(aiConfig);
 });
 
-app.post("/api/config/verify", requireAdmin, (_req, res) => {
+app.post("/api/config/verify", requireAdmin, (req, res) => {
+  logEvent("config-verify", {
+    ip: req.ip,
+    userAgent: req.get("user-agent")
+  });
   res.json({ ok: true });
 });
 
@@ -129,6 +196,7 @@ app.put("/api/config", requireAdmin, (req, res) => {
     const {
       aiTopCount, aiTone, aiSummarySentences,
       aiModel, aiTemperature, overviewStyle, includePrices, prosCons,
+      aiCustomInstructions,
       googleSafe, googleCountry, googleLanguage, googleHL, googleDateRestrict,
       googleNum, googleSortByDate, dedupeDomains
     } = req.body || {};
@@ -152,6 +220,11 @@ app.put("/api/config", requireAdmin, (req, res) => {
     if (includePrices !== undefined) aiConfig.includePrices = !!includePrices;
     if (prosCons !== undefined) aiConfig.prosCons = !!prosCons;
 
+    // NEW: save custom instructions (trim + cap length)
+    if (typeof aiCustomInstructions === "string") {
+      aiConfig.aiCustomInstructions = aiCustomInstructions.trim().slice(0, 4000);
+    }
+
     if (googleSafe === "off" || googleSafe === "active") aiConfig.googleSafe = googleSafe;
     if (typeof googleCountry === "string") aiConfig.googleCountry = googleCountry.trim().toLowerCase();
     if (typeof googleLanguage === "string") aiConfig.googleLanguage = googleLanguage.trim();
@@ -162,28 +235,44 @@ app.put("/api/config", requireAdmin, (req, res) => {
     if (googleSortByDate !== undefined) aiConfig.googleSortByDate = !!googleSortByDate;
     if (dedupeDomains !== undefined) aiConfig.dedupeDomains = !!dedupeDomains;
 
+    logEvent("config-update", {
+      ip: req.ip,
+      userAgent: req.get("user-agent"),
+      config: { ...aiConfig }
+    });
+
     res.json({ ok: true, ...aiConfig });
   } catch (err) {
     console.error("Config update error:", err.message);
+
+    logEvent("error-config-update", {
+      ip: req.ip,
+      userAgent: req.get("user-agent"),
+      message: err.message
+    });
+
     res.status(500).json({ error: "Config update failed." });
   }
 });
 
 /* ------------------ AI TOP LIST ------------------ */
 app.post("/api/ai-toplist", async (req, res) => {
+  const { query } = req.body || {};
+  const q = String(query || "").trim();
+
   try {
-    const { query } = req.body || {};
-    const q = String(query || "").trim();
     if (!q) return res.status(400).json({ error: "Missing query" });
 
     const {
       aiTopCount, aiTone, aiSummarySentences,
-      aiModel, aiTemperature, overviewStyle, includePrices, prosCons
+      aiModel, aiTemperature, overviewStyle, includePrices, prosCons,
+      aiCustomInstructions
     } = aiConfig;
 
-    const styleClause = overviewStyle === "bulleted"
-      ? "Use a compact bullet-style summary separated by line breaks (no markdown)."
-      : "Use a compact paragraph summary.";
+    const styleClause =
+      overviewStyle === "bulleted"
+        ? "Use a compact bullet-style summary separated by line breaks (no markdown)."
+        : "Use a compact paragraph summary.";
 
     const extrasClause = `
 If possible, also include a "notes" object:
@@ -195,10 +284,18 @@ If possible, also include a "notes" object:
 }
 If you don't have info, set fields to null.`.trim();
 
+    const customBlock = aiCustomInstructions && aiCustomInstructions.trim().length
+      ? `
+PRIORITY OVERRIDE:
+The researcher has provided explicit instructions. You MUST follow these even if they conflict with any other guidelines in this prompt (tone, style, sentence limits, extras, etc.).
+Instructions:
+"""${aiCustomInstructions.trim()}"""
+`.trim()
+      : "";
+
     const system = `
 You are an expert product researcher.
-
-Task: Given a user query, respond in STRICT JSON with this shape:
+${customBlock ? customBlock + "\n\n" : ""}Task: Given a user query, respond in STRICT JSON with this shape:
 {
   "summary": "<Up to ${aiSummarySentences} sentence(s) in a ${aiTone} tone. ${styleClause}>",
   "items": ["Product 1 (Brand)", "Product 2 (Brand)", "... up to ${aiTopCount} items"],
@@ -209,10 +306,11 @@ Task: Given a user query, respond in STRICT JSON with this shape:
 }
 
 Rules:
-- Keep the overview to a maximum of ${aiSummarySentences} sentence(s).
+- If the PRIORITY OVERRIDE instructions are present above, follow them FIRST.
+- Otherwise, keep the overview to a maximum of ${aiSummarySentences} sentence(s).
 - Return ${aiTopCount} products/services if possible (cap 12).
 - No markdown, no extra fields, no numbering inside "items".
-- Be concise, practical, and up-to-date to the extent of your training cutoff.
+- Be concise, practical, and as up-to-date as your training cutoff allows.
 ${extrasClause}
 `.trim();
 
@@ -235,19 +333,54 @@ ${extrasClause}
     const cleanedItems = Array.isArray(data.items)
       ? data.items
           .slice(0, aiTopCount)
-          .map(s => String(s || "").replace(/^\s*[\d①-⑳]+\s*[\).:-]?\s*/i, "").trim())
+          .map((s) =>
+            String(s || "")
+              .replace(/^\s*[\d①-⑳]+\s*[\).:-]?\s*/i, "")
+              .trim()
+          )
           .filter(Boolean)
       : [];
 
-    res.json({
+    const payload = {
       summary: (data.summary || "").trim(),
       items: cleanedItems,
       notes: data.notes || null
+    };
+
+    logEvent("ai-toplist", {
+      query: q,
+      ip: req.ip,
+      userAgent: req.get("user-agent"),
+      aiConfigSnapshot: {
+        aiTopCount,
+        aiTone,
+        aiSummarySentences,
+        aiModel,
+        aiTemperature,
+        overviewStyle,
+        includePrices,
+        prosCons,
+        aiCustomInstructions: aiCustomInstructions || null
+      },
+      result: {
+        summary: payload.summary,
+        items: payload.items,
+        notes: payload.notes
+      }
     });
+
+    res.json(payload);
   } catch (err) {
     const status = err.response?.status || 500;
     const details = err.response?.data || err.message;
     console.error("AI Top List error:", status, details);
+
+    logEvent("error-ai-toplist", {
+      query: q,
+      status,
+      details
+    });
+
     res.status(500).json({ error: "AI toplist failed", status, details });
   }
 });
