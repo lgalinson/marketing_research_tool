@@ -45,7 +45,7 @@
             </label>
 
             <!-- Locked section (hidden until unlock succeeds) -->
-            <div id="cfg-locked" class="locked">
+            <div id="cfg-locked" class="locked hidden">
               <!-- Preset dropdown -->
               <div class="preset-row">
                 <label class="field">
@@ -75,6 +75,13 @@
                       These settings affect how the AI overview and toplist are generated. Custom instructions override everything else.
                     </p>
 
+                    <div class="switches">
+                      <label class="switch">
+                        <input type="checkbox" id="cfg-overview-enabled" checked />
+                        <span>Show AI overview</span>
+                      </label>
+                    </div>
+
                     <div class="grid-2">
                       <label class="field">
                         <span>Top List Count (1–12)</span>
@@ -93,7 +100,6 @@
                         <input type="range" id="cfg-sentences-level" min="1" max="10" step="1" />
                         <output id="cfg-sentences-out" for="cfg-sentences-level">≈ 2 sentences</output>
                       </div>
-                      <small class="hint">1 = very short • 10 = longest (≈ 7 sentences)</small>
                     </label>
 
                     <label class="field">
@@ -142,12 +148,6 @@
                           <option value="gpt-4.1-mini">gpt-4.1-mini</option>
                           <option value="gpt-4.1">gpt-4.1</option>
                         </select>
-                      </label>
-
-                      <label class="field">
-                        <span>Creativity (temperature)</span>
-                        <input type="range" id="cfg-temp" min="0" max="1" step="0.05" />
-                        <small class="hint">Lower = precise • Higher = creative</small>
                       </label>
                     </div>
                   </fieldset>
@@ -262,10 +262,10 @@
       const cfgSentencesLevel = document.getElementById("cfg-sentences-level");
       const cfgSentencesOut = document.getElementById("cfg-sentences-out");
       const cfgModel = document.getElementById("cfg-model");
-      const cfgTemp = document.getElementById("cfg-temp");
       const cfgPrices = document.getElementById("cfg-prices");
       const cfgProsCons = document.getElementById("cfg-proscons");
       const cfgCustomAI = document.getElementById("cfg-custom-ai");
+      const cfgOverviewEnabled = document.getElementById("cfg-overview-enabled");
 
       // radio
       const styleRadios = () => [...document.querySelectorAll('input[name="style"]')];
@@ -286,6 +286,7 @@
       let nextStart = null;
       let adminToken = ""; // stored only in-memory
       let lastSearchStartedAt = null; // for time-on-page before click
+      let aiOverviewEnabled = true;
 
       // Map slider(1..10) -> sentences(1..7)
       const levelToSentences = (level) => {
@@ -328,11 +329,12 @@
         cfgSentencesLevel.value = sentencesToLevel(Math.max(1, Math.min(7, d.aiSummarySentences ?? 2)));
         updateSentenceDisplay();
         cfgModel.value = d.aiModel || "gpt-4o-mini";
-        cfgTemp.value = d.aiTemperature ?? 0.4;
         setStyle(d.overviewStyle || "paragraph");
         cfgPrices.checked = !!d.includePrices;
         cfgProsCons.checked = !!d.prosCons;
         cfgCustomAI.value = d.aiCustomInstructions || "";
+        aiOverviewEnabled = d.aiOverviewEnabled !== false;
+        cfgOverviewEnabled.checked = aiOverviewEnabled;
 
         // Google
         cfgGL.value = d.googleCountry || "";
@@ -418,11 +420,17 @@
         return data; // { summary, items, notes? }
       }
 
-      async function renderAITop(query) {
+      async function renderAITop(query, sources = []) {
         overviewEl.classList.add("visible");
         overviewEl.textContent = "Generating overview…";
         try {
           const { summary, items, notes } = await aiTop(query);
+
+          const grid = document.createElement("div");
+          grid.className = "overview-grid";
+
+          const main = document.createElement("div");
+          main.className = "overview-main";
 
           const container = document.createElement("div");
 
@@ -436,11 +444,32 @@
           if (Array.isArray(items) && items.length) {
             const ol = document.createElement("ol");
             ol.className = "product-list";
-            items.forEach(txt => {
+
+            items.forEach((item) => {
+              // item is { name, desc } per new backend, but we also
+              // handle legacy string items just in case.
+              const name = typeof item === "object" ? item.name : item;
+              const desc = typeof item === "object" ? item.desc : "";
+
               const li = document.createElement("li");
-              li.textContent = txt;
+              li.className = "product-item";
+
+              const titleSpan = document.createElement("span");
+              titleSpan.className = "product-item-title";
+              titleSpan.textContent = name;
+
+              const descSpan = document.createElement("span");
+              descSpan.className = "product-item-desc";
+              if (desc) {
+                descSpan.textContent = " — " + desc;
+              }
+
+              li.appendChild(titleSpan);
+              if (desc) li.appendChild(descSpan);
+
               ol.appendChild(li);
             });
+
             container.appendChild(ol);
           }
 
@@ -472,8 +501,58 @@
             container.appendChild(wrap);
           }
 
+          main.appendChild(container);
+          grid.appendChild(main);
+
+          // Right-hand "source bubbles" like Google AI Overview
+          const topSources = Array.isArray(sources) ? sources.slice(0, 4) : [];
+          if (topSources.length) {
+            const side = document.createElement("aside");
+            side.className = "overview-sources";
+
+            const header = document.createElement("div");
+            header.className = "overview-sources-header";
+            header.textContent = "Sources";
+            side.appendChild(header);
+
+            const list = document.createElement("div");
+            list.className = "source-bubbles";
+
+            topSources.forEach(src => {
+              const a = document.createElement("a");
+              a.className = "source-bubble";
+              a.href = src.link;
+              a.target = "_blank";
+              a.rel = "noopener";
+
+              a.innerHTML = `
+                <div class="source-bubble-domain">${src.displayLink || ""}</div>
+                <div class="source-bubble-title">${src.title || ""}</div>
+                <div class="source-bubble-snippet">${src.snippet || ""}</div>
+              `;
+
+              list.appendChild(a);
+            });
+
+            side.appendChild(list);
+
+            const showAllBtn = document.createElement("button");
+            showAllBtn.type = "button";
+            showAllBtn.className = "source-bubble-showall";
+            showAllBtn.textContent = "Show all results";
+            showAllBtn.onclick = () => {
+              window.scrollTo({
+                top: resultsEl.offsetTop - 60,
+                behavior: "smooth"
+              });
+            };
+            side.appendChild(showAllBtn);
+
+            grid.appendChild(side);
+          }
+
           overviewEl.innerHTML = "";
-          overviewEl.appendChild(container);
+          overviewEl.appendChild(grid);
         } catch (err) {
           overviewEl.textContent = "Failed to generate AI top list.";
           console.error(err);
@@ -615,11 +694,11 @@
               aiTone: cfgTone.value,
               aiSummarySentences: Number(sentences),
               aiModel: cfgModel.value,
-              aiTemperature: Number(cfgTemp.value),
               overviewStyle: getStyle(),
               includePrices: !!cfgPrices.checked,
               prosCons: !!cfgProsCons.checked,
               aiCustomInstructions: cfgCustomAI.value,
+              aiOverviewEnabled: !!cfgOverviewEnabled.checked,
               // Google
               googleCountry: cfgGL.value.trim(),
               googleLanguage: cfgLR.value,
@@ -633,12 +712,28 @@
           });
           const data = await res.json();
           if (!res.ok) throw new Error(data.error || "Save failed");
+          aiOverviewEnabled = data.aiOverviewEnabled !== false;
           cfgStatus.textContent = "Saved!";
           setTimeout(closeConfig, 800);
         } catch (err) {
           cfgStatus.textContent = err.message || "Error saving config.";
         }
       });
+
+      // Load public config on page load so we respect global overview toggle
+      (async function loadPublicConfig() {
+        try {
+          const res = await fetch("/api/config");
+          const d = await res.json();
+          if (d && typeof d.aiOverviewEnabled !== "undefined") {
+            aiOverviewEnabled = d.aiOverviewEnabled !== false;
+          } else {
+            aiOverviewEnabled = true;
+          }
+        } catch {
+          aiOverviewEnabled = true;
+        }
+      })();
 
       // Search flow
       form.addEventListener("submit", async (e) => {
@@ -657,7 +752,15 @@
         try {
           const data = await search(query);
           renderGoogle(data);
-          await renderAITop(query);
+
+          if (aiOverviewEnabled) {
+            const sources = (data.items || []).slice(0, 4);
+            await renderAITop(query, sources);
+          } else {
+            overviewEl.classList.remove("visible");
+            overviewEl.textContent = "";
+          }
+
           metaEl.textContent = "";
         } catch (err) {
           metaEl.textContent = "Something went wrong.";

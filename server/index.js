@@ -85,6 +85,7 @@ const aiConfig = {
   aiTopCount: clamp(process.env.AI_TOP_COUNT || 5, 1, 12),
   aiTone: "neutral",
   aiSummarySentences: clamp(process.env.AI_SUMMARY_SENTENCES || 2, 1, 7),
+  aiOverviewEnabled: true,
 
   // AI controls
   aiModel: process.env.AI_MODEL || "gpt-4o-mini",
@@ -160,7 +161,6 @@ app.get("/api/search", async (req, res) => {
       ? Array.from(new Map(rawItems.map(it => [it.displayLink, it])).values())
       : rawItems;
 
-    // simplified: no userAgent
     logEvent("search", {
       query: q,
       start,
@@ -206,7 +206,6 @@ app.get("/api/config", (_req, res) => {
 });
 
 app.post("/api/config/verify", requireAdmin, (req, res) => {
-  // move to admin log, no userAgent
   logAdmin("config-verify", {
     ip: req.ip
   });
@@ -218,7 +217,7 @@ app.put("/api/config", requireAdmin, (req, res) => {
     const {
       aiTopCount, aiTone, aiSummarySentences,
       aiModel, aiTemperature, overviewStyle, includePrices, prosCons,
-      aiCustomInstructions,
+      aiCustomInstructions, aiOverviewEnabled,
       googleSafe, googleCountry, googleLanguage, googleHL, googleDateRestrict,
       googleNum, googleSortByDate, dedupeDomains
     } = req.body || {};
@@ -243,6 +242,10 @@ app.put("/api/config", requireAdmin, (req, res) => {
     if (overviewStyle === "paragraph" || overviewStyle === "bulleted") aiConfig.overviewStyle = overviewStyle;
     if (includePrices !== undefined) aiConfig.includePrices = !!includePrices;
     if (prosCons !== undefined) aiConfig.prosCons = !!prosCons;
+
+    if (aiOverviewEnabled !== undefined) {
+      aiConfig.aiOverviewEnabled = !!aiOverviewEnabled;
+    }
 
     if (typeof aiCustomInstructions === "string") {
       aiConfig.aiCustomInstructions = aiCustomInstructions.trim().slice(0, 4000);
@@ -278,7 +281,6 @@ app.put("/api/config", requireAdmin, (req, res) => {
 
 /* ------------------ CONFIG PRESETS FROM LOGS ------------------ */
 
-/** Deep-sorts an object so JSON.stringify is stable. */
 function sortObjectDeep(value) {
   if (Array.isArray(value)) {
     return value.map(sortObjectDeep);
@@ -292,18 +294,17 @@ function sortObjectDeep(value) {
   return value;
 }
 
-/**
- * GET /api/config-presets
- * Returns unique config snapshots from past config-update logs.
- * Requires admin auth.
- */
 app.get("/api/config-presets", requireAdmin, (req, res) => {
   try {
     if (!fs.existsSync(LOG_DIR)) {
       return res.json({ presets: [] });
     }
 
-    const files = fs.readdirSync(LOG_DIR).filter(f => f.startsWith("events-") && f.endsWith(".jsonl"));
+    // Look at admin logs where config-update events are written
+    const files = fs
+      .readdirSync(LOG_DIR)
+      .filter((f) => f.startsWith("admin-") && f.endsWith(".jsonl"));
+
     const map = new Map(); // key -> { config, firstUsed, lastUsed, count }
 
     for (const file of files) {
@@ -369,7 +370,7 @@ app.post("/api/ai-toplist", async (req, res) => {
     const {
       aiTopCount, aiTone, aiSummarySentences,
       aiModel, aiTemperature, overviewStyle, includePrices, prosCons,
-      aiCustomInstructions
+      aiCustomInstructions, aiOverviewEnabled
     } = aiConfig;
 
     const styleClause =
@@ -401,7 +402,16 @@ You are an expert product researcher.
 ${customBlock ? customBlock + "\n\n" : ""}Task: Given a user query, respond in STRICT JSON with this shape:
 {
   "summary": "<Up to ${aiSummarySentences} sentence(s) in a ${aiTone} tone. ${styleClause}>",
-  "items": ["Product 1 (Brand)", "Product 2 (Brand)", "... up to ${aiTopCount} items"],
+  "items": [
+    {
+      "name": "Product 1 (Brand)",
+      "desc": "A short 1–2 sentence description highlighting what it's best for."
+    },
+    {
+      "name": "Product 2 (Brand)",
+      "desc": "Another short 1–2 sentence description."
+    }
+  ],
   "notes": {
     "pricing": string|null,
     "prosCons": [{"item": string, "pros": string[], "cons": string[]}]|null
@@ -411,8 +421,9 @@ ${customBlock ? customBlock + "\n\n" : ""}Task: Given a user query, respond in S
 Rules:
 - If the PRIORITY OVERRIDE instructions are present above, follow them FIRST.
 - Otherwise, keep the overview to a maximum of ${aiSummarySentences} sentence(s).
-- Return ${aiTopCount} products/services if possible (cap 12).
-- No markdown, no extra fields, no numbering inside "items".
+- Return up to ${aiTopCount} products/services if possible (cap 12).
+- "items" must be an array of objects with exactly "name" and "desc".
+- No markdown, no extra fields, no numbering inside "name".
 - Be concise, practical, and as up-to-date as your training cutoff allows.
 ${extrasClause}
 `.trim();
@@ -436,11 +447,23 @@ ${extrasClause}
     const cleanedItems = Array.isArray(data.items)
       ? data.items
           .slice(0, aiTopCount)
-          .map((s) =>
-            String(s || "")
-              .replace(/^\s*[\d①-⑳]+\s*[\).:-]?\s*/i, "")
-              .trim()
-          )
+          .map((item) => {
+            // Support both the new {name, desc} shape and legacy string items
+            if (item && typeof item === "object") {
+              const name = String(item.name || "")
+                .replace(/^\s*[\d①-⑳]+\s*[\).:-]?\s*/i, "")
+                .trim();
+              const desc = String(item.desc || "").trim();
+              if (!name) return null;
+              return { name, desc };
+            } else {
+              const name = String(item || "")
+                .replace(/^\s*[\d①-⑳]+\s*[\).:-]?\s*/i, "")
+                .trim();
+              if (!name) return null;
+              return { name, desc: "" };
+            }
+          })
           .filter(Boolean)
       : [];
 
@@ -450,7 +473,6 @@ ${extrasClause}
       notes: data.notes || null
     };
 
-    // simplified: no userAgent
     logEvent("ai-toplist", {
       query: q,
       ip: req.ip,
@@ -463,6 +485,7 @@ ${extrasClause}
         overviewStyle,
         includePrices,
         prosCons,
+        aiOverviewEnabled,
         aiCustomInstructions: aiCustomInstructions || null
       },
       result: {

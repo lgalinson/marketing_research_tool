@@ -66,7 +66,6 @@ main {
   border-radius: 10px;
   margin-bottom: 16px;
   display: none;
-  white-space: pre-wrap;
   font-size: 16px;
   line-height: 1.6;
 }
@@ -74,6 +73,28 @@ main {
 .overview.visible {
   display: block;
   animation: fadeIn 0.3s ease;
+}
+
+.overview-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 2.2fr) minmax(0, 1.5fr);
+  gap: 16px;
+}
+
+.overview-main {
+  min-width: 0;
+}
+
+.overview-sources {
+  min-width: 0;
+}
+
+.overview-sources-header {
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #5f6368;
+  margin-bottom: 8px;
 }
 
 .ai-summary {
@@ -86,6 +107,89 @@ main {
 .product-list {
   padding-left: 24px;
   line-height: 1.55;
+  margin: 0 0 8px;
+}
+
+.product-list a {
+  color: #1a0dab;
+  text-decoration: none;
+}
+
+.product-list a:hover {
+  text-decoration: underline;
+}
+
+
+.product-item {
+  margin-bottom: 4px;
+}
+
+.product-item-title {
+  font-weight: 600;
+  color: #202124;
+}
+
+.product-item-desc {
+  color: #5f6368;
+  font-size: 14px;
+}
+
+/* ---------------- Source Bubbles ---------------- */
+
+.source-bubbles {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.source-bubble {
+  display: block;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #ffffff;
+  border: 1px solid #e0e0e0;
+  box-shadow: 0 1px 2px rgba(0,0,0,0.06);
+  text-decoration: none;
+  color: inherit;
+}
+
+.source-bubble:hover {
+  box-shadow: 0 2px 6px rgba(0,0,0,0.12);
+  border-color: #d2d2d2;
+}
+
+.source-bubble-domain {
+  font-size: 11px;
+  color: #5f6368;
+  margin-bottom: 2px;
+}
+
+.source-bubble-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: #1a0dab;
+  margin-bottom: 4px;
+}
+
+.source-bubble-snippet {
+  font-size: 12px;
+  color: #444;
+  line-height: 1.4;
+}
+
+.source-bubble-showall {
+  margin-top: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 999px;
+  border: 1px solid #d0d0d0;
+  background: #f7f7f7;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.source-bubble-showall:hover {
+  background: #f0f0f0;
 }
 
 /* ---------------- Notes ---------------- */
@@ -373,3 +477,11 @@ legend {
     transform: translateY(0);
   }
 }
+
+/* ---------------- Responsive ---------------- */
+
+@media (max-width: 800px) {
+  .overview-grid {
+    grid-template-columns: 1fr;
+  }
+} 
