@@ -285,6 +285,7 @@
       let lastQuery = "";
       let nextStart = null;
       let adminToken = ""; // stored only in-memory
+      let lastSearchStartedAt = null; // for time-on-page before click
 
       // Map slider(1..10) -> sentences(1..7)
       const levelToSentences = (level) => {
@@ -509,6 +510,28 @@
         }
       }
 
+      // ---- Click logging with time-on-page ----
+      resultsEl.addEventListener("click", (e) => {
+        const link = e.target.closest("a");
+        if (!link) return;
+
+        const now = Date.now();
+        const timeOnPageMs = lastSearchStartedAt ? now - lastSearchStartedAt : null;
+
+        fetch("/api/log-click", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            url: link.href,
+            title: link.textContent.trim(),
+            query: lastQuery,
+            timeOnPageMs
+          })
+        }).catch(() => {
+          // logging failure should not block navigation
+        });
+      });
+
       // Config modal open/close
       function openConfig() {
         cfgStatus.textContent = "";
@@ -624,6 +647,7 @@
         if (!query) return;
 
         lastQuery = query;
+        lastSearchStartedAt = Date.now(); // start timing for time-on-page
         metaEl.textContent = "Searching…";
         overviewEl.classList.remove("visible");
         overviewEl.textContent = "";

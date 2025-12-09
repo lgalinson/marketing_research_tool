@@ -53,6 +53,28 @@ function logEvent(type, payload = {}) {
   }
 }
 
+function logAdmin(type, payload = {}) {
+  try {
+    if (!fs.existsSync(LOG_DIR)) {
+      fs.mkdirSync(LOG_DIR, { recursive: true });
+    }
+    const date = new Date().toISOString().slice(0, 10); // YYYY-MM-DD
+    const file = path.join(LOG_DIR, `admin-${date}.jsonl`);
+
+    const record = {
+      ts: new Date().toISOString(),
+      type,
+      ...payload
+    };
+
+    fs.appendFile(file, JSON.stringify(record) + "\n", (err) => {
+      if (err) console.error("Admin log write error:", err.message);
+    });
+  } catch (err) {
+    console.error("Admin log error:", err.message);
+  }
+}
+
 /* -------------------------
    In-memory runtime config
 ------------------------- */
@@ -138,11 +160,11 @@ app.get("/api/search", async (req, res) => {
       ? Array.from(new Map(rawItems.map(it => [it.displayLink, it])).values())
       : rawItems;
 
+    // simplified: no userAgent
     logEvent("search", {
       query: q,
       start,
       ip: req.ip,
-      userAgent: req.get("user-agent"),
       googleConfig: {
         num: params.num,
         safe: params.safe,
@@ -184,9 +206,9 @@ app.get("/api/config", (_req, res) => {
 });
 
 app.post("/api/config/verify", requireAdmin, (req, res) => {
-  logEvent("config-verify", {
-    ip: req.ip,
-    userAgent: req.get("user-agent")
+  // move to admin log, no userAgent
+  logAdmin("config-verify", {
+    ip: req.ip
   });
   res.json({ ok: true });
 });
@@ -236,9 +258,8 @@ app.put("/api/config", requireAdmin, (req, res) => {
     if (googleSortByDate !== undefined) aiConfig.googleSortByDate = !!googleSortByDate;
     if (dedupeDomains !== undefined) aiConfig.dedupeDomains = !!dedupeDomains;
 
-    logEvent("config-update", {
+    logAdmin("config-update", {
       ip: req.ip,
-      userAgent: req.get("user-agent"),
       config: { ...aiConfig }
     });
 
@@ -246,9 +267,8 @@ app.put("/api/config", requireAdmin, (req, res) => {
   } catch (err) {
     console.error("Config update error:", err.message);
 
-    logEvent("error-config-update", {
+    logAdmin("error-config-update", {
       ip: req.ip,
-      userAgent: req.get("user-agent"),
       message: err.message
     });
 
@@ -430,10 +450,10 @@ ${extrasClause}
       notes: data.notes || null
     };
 
+    // simplified: no userAgent
     logEvent("ai-toplist", {
       query: q,
       ip: req.ip,
-      userAgent: req.get("user-agent"),
       aiConfigSnapshot: {
         aiTopCount,
         aiTone,
@@ -465,6 +485,30 @@ ${extrasClause}
     });
 
     res.status(500).json({ error: "AI toplist failed", status, details });
+  }
+});
+
+/* ------------------ CLICK LOGGING (time-on-page) ------------------ */
+
+app.post("/api/log-click", (req, res) => {
+  try {
+    const { url, title, query, timeOnPageMs } = req.body || {};
+    const n = Number(timeOnPageMs);
+    const ms = Number.isFinite(n) && n >= 0 ? Math.round(n) : null;
+
+    logEvent("click", {
+      ip: req.ip,
+      url: url || null,
+      title: title || null,
+      query: query || null,
+      timeOnPageMs: ms,
+      timeOnPageSec: ms !== null ? Math.round(ms / 1000) : null
+    });
+
+    res.json({ ok: true });
+  } catch (err) {
+    console.error("Click log error:", err.message);
+    res.status(500).json({ error: "Failed to log click" });
   }
 });
 
